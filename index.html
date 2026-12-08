@@ -1,129 +1,22 @@
 <!doctype html>
 <html lang="nl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0E0A17">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="CheckUp test">
-<title>CheckUp – pushtest</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; background: #0E0A17; color: #F5F0FA; font-family: -apple-system, system-ui, sans-serif;
-         padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
-  main { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-  img { width: 72px; height: 74px; align-self: center; }
-  h1 { margin: 0; text-align: center; font-size: 26px; }
-  p { margin: 0; color: #CFC6DB; line-height: 1.45; }
-  .card { padding: 16px; border-radius: 18px; background: #1A1426; border: 1px solid #2A2139; display: flex; flex-direction: column; gap: 10px; }
-  button { height: 52px; border-radius: 16px; border: none; font-size: 16px; font-weight: 700; font-family: inherit;
-           background: linear-gradient(135deg, #FD5BF6, #7913E5); color: #fff; }
-  button.secondary { background: #241C33; border: 1px solid #3A2F4F; }
-  button:disabled { opacity: .4; }
-  #status { font-size: 14px; color: #A89DB8; white-space: pre-line; }
-  .ok { color: #FD5BF6; font-weight: 700; }
-  .hidden { display: none; }
-  ol { margin: 0; padding-left: 20px; color: #CFC6DB; line-height: 1.6; }
-</style>
-</head>
-<body>
-<main>
-  <img src="logo.svg" alt="">
-  <h1>CheckUp pushtest</h1>
-
-  <div id="install" class="card hidden">
-    <p><strong>Eerst op je beginscherm zetten.</strong> Op de iPhone werken meldingen alleen vanaf het beginscherm.</p>
-    <ol>
-      <li>Tik in Safari op het deel-icoon (vierkantje met pijl).</li>
-      <li>Kies "Zet op beginscherm".</li>
-      <li>Open "CheckUp test" vanaf je beginscherm.</li>
-    </ol>
-  </div>
-
-  <div class="card">
-    <p><strong>Stap 1.</strong> Zet meldingen aan en kies "Sta toe".</p>
-    <button id="enable">Meldingen aanzetten</button>
-  </div>
-
-  <div class="card">
-    <p><strong>Stap 2.</strong> Stuur een testmelding.</p>
-    <button id="now" disabled>Stuur nu</button>
-    <button id="later" class="secondary" disabled>Stuur over 30 seconden</button>
-    <p style="font-size:14px">Bij "over 30 seconden": ga meteen terug naar je beginscherm of vergrendel je telefoon. Zo test je of meldingen ook aankomen als de app dicht is.</p>
-  </div>
-
-  <div id="status">Bezig met laden…</div>
-</main>
-<script src="config.js"></script>
-<script>
-  const cfg = window.CHECKUP_TEST;
-  const $ = (id) => document.getElementById(id);
-  const log = (t, ok) => { $('status').textContent = t; $('status').className = ok ? 'ok' : ''; };
-  const standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  let subscription = null;
-
-  function urlBase64ToUint8Array(base64) {
-    const padding = '='.repeat((4 - base64.length % 4) % 4);
-    const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-    return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
-  }
-
-  async function init() {
-    if (isIOS && !standalone) $('install').classList.remove('hidden');
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      log(isIOS && !standalone
-        ? 'Meldingen zijn hier niet beschikbaar. Zet de pagina eerst op je beginscherm en open hem daar.'
-        : 'Deze browser ondersteunt geen pushmeldingen.');
-      $('enable').disabled = true;
-      return;
-    }
-    const reg = await navigator.serviceWorker.register('sw.js');
-    await navigator.serviceWorker.ready;
-    subscription = await reg.pushManager.getSubscription();
-    if (subscription && Notification.permission === 'granted') ready();
-    else log('Klaar. Tik op "Meldingen aanzetten".');
-  }
-
-  function ready() {
-    $('enable').textContent = 'Meldingen staan aan';
-    $('enable').disabled = true;
-    $('now').disabled = !cfg.FUNCTION_URL;
-    $('later').disabled = !cfg.FUNCTION_URL;
-    log(cfg.FUNCTION_URL ? 'Meldingen staan aan. Je kunt nu testen.' : 'Meldingen staan aan. De verzendfunctie is nog niet ingesteld.', true);
-  }
-
-  $('enable').addEventListener('click', async () => {
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') { log('Geen toestemming gekregen. Je kunt dit aanpassen in Instellingen > Meldingen > CheckUp test.'); return; }
-      const reg = await navigator.serviceWorker.ready;
-      subscription = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(cfg.VAPID_PUBLIC_KEY) });
-      ready();
-    } catch (e) { log('Aanzetten mislukt: ' + e.message); }
-  });
-
-  async function send(delay) {
-    log(delay ? 'Aangevraagd. Ga nu naar je beginscherm…' : 'Versturen…');
-    try {
-      const res = await fetch(cfg.FUNCTION_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON(), delay })
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok || out.ok === false) throw new Error(out.error || ('HTTP ' + res.status));
-      log(delay ? 'Aangevraagd: de melding komt over ' + delay + ' seconden.' : 'Verstuurd! De melding zou nu moeten verschijnen.', true);
-    } catch (e) { log('Versturen mislukt: ' + e.message); }
-  }
-  $('now').addEventListener('click', () => send(0));
-  $('later').addEventListener('click', () => send(30));
-
-  init().catch((e) => log('Fout bij laden: ' + e.message));
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0E0A17" />
+    <meta name="description" content="CheckUp: samen je gewoontes bijhouden." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CheckUp" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <title>CheckUp</title>
+    <script type="module" crossorigin src="./assets/index-DDOTUzL7.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BbIcfl_0.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
 </html>
